@@ -51,7 +51,7 @@ def estimate_loss():
     out = {}
     model.eval()
     for split in ['train', 'val']:
-        losses = torch.zeros(eval_iters)#what is really happening here
+        losses = torch.zeros(eval_iters)
         for k in range(eval_iters):
             X, Y = get_batch(split)
             logits, loss = model(X, Y)
@@ -73,10 +73,10 @@ class Head(nn.Module):
         B,T,C=x.shape
         k=self.key(x)
         q=self.query(x)
-        wei=q@k.transpose(-2,-1) * C**-0.5 #transpose ka ghetla and regulization factor ne divide ka kele
+        wei=q@k.transpose(-2,-1) * C**-0.5
         wei=wei.masked_fill(self.tril[:T,:T]==0,float('-inf'))#past token's cannot communicate with future token
-        wei=F.softmax(wei,dim=-1)# why dim -1?
-        v=self.value(x)# v madhe k and q aste purna batch sathi but only for its own batch now other parallel processing batch
+        wei=F.softmax(wei,dim=-1)
+        v=self.value(x)
         out=wei@v
         return out
 
@@ -89,9 +89,8 @@ class MultipleHeadAttention(nn.Module):
     def forward(self,x):
         out=torch.cat([h(x) for h in self.heads],dim=-1)
         out=self.proj(out)
-        return out #why dim=-1
+        return out 
 # super simple bigram model
-
 class FeedForward(nn.Module):#added per token self attention talks to all the data and feed forward talks on individual data
     #a sample linear layer followed by a non-linearity
     def __init__(self, n_embd):
@@ -125,30 +124,20 @@ class BigramLanguageModel(nn.Module):
         # each token directly reads off the logits for the next token from a lookup table
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.position_embedding_table=nn.Embedding(block_size,n_embd)
-        # self.self_attention_head=MultipleHeadAttention(4,n_embd//4)# ie 4 heads of 8-dimensional self-attention
-        # self.ffwd=FeedForward(n_embd)
-        # self.blocks=nn.Sequential(
-        #     Block(n_embd,n_head=4),
-        #     Block(n_embd,n_head=4),
-        #     Block(n_embd,n_head=4),
-        #     nn.LayerNorm(n_embd),
-        # )
         self.blocks=nn.Sequential(*[Block(n_embd,n_head=n_head) for i in range(n_layer)])
         self.ln_f=nn.LayerNorm(n_embd) #final layer norm
         self.language_model_head=nn.Linear(n_embd,vocab_size) #it gives 27 numbers one score for each possible next character
-                                                              #how does this linear layer work
     def forward(self, idx, targets=None):
         B,T=idx.shape
         # idx and targets are both (B,T) tensor of integers
         tok_emb=self.token_embedding_table(idx) #b,t,c
         pos_emb=self.position_embedding_table(torch.arange(T,device=device)) #T,C
-                                                                             #why is position embedding called like that
         x=tok_emb+pos_emb #b,t,c
         x=self.blocks(x)
         x=self.ln_f(x)
         logits = self.language_model_head(x)# (B,T,vocab_size)
 
-        if targets is None: #eval sathi hote
+        if targets is None:
             loss = None
         else:
             B, T, C = logits.shape
@@ -162,7 +151,7 @@ class BigramLanguageModel(nn.Module):
         # idx is (B, T) array of indices in the current context
         for _ in range(max_new_tokens):
             #crop idx to fit the positional embeddings
-            idx_cond=idx[:,-block_size:] #why positional embeddings goes out of scope
+            idx_cond=idx[:,-block_size:]
             # get the predictions
             logits, loss = self(idx_cond)
             # focus only on the last time step
@@ -175,22 +164,19 @@ class BigramLanguageModel(nn.Module):
             idx = torch.cat((idx, idx_next), dim=1) # (B, T+1)
         return idx
 
+
 model = BigramLanguageModel(vocab_size)
 m = model.to(device)
-
-# create a PyTorch optimizer
+#create a PyTorch optimizer
 optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
 for iter in range(max_iters):
-
     # every once in a while evaluate the loss on train and val sets
     if iter % eval_interval == 0:
         losses = estimate_loss()
         print(f"step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
-
     # sample a batch of data
     xb, yb = get_batch('train')
-
     # evaluate the loss
     logits, loss = model(xb, yb)
     optimizer.zero_grad(set_to_none=True)
